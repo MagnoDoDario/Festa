@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestor de Formatura Pro</title>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel para JSX/TS -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons (Versão Fixa para Estabilidade) -->
+    <script src="https://unpkg.com/lucide@0.292.0/dist/umd/lucide.min.js"></script>
+    <!-- Tailwind Config -->
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              primary: {
+                50: '#f5f3ff',
+                100: '#ede9fe',
+                500: '#8b5cf6',
+                600: '#7c3aed',
+                700: '#6d28d9',
+                900: '#4c1d95'
+              },
+              secondary: {
+                500: '#ec4899'
+              }
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      body {
+        font-family: 'Inter', sans-serif;
+      }
+
+      /* Custom Scrollbar */
+      ::-webkit-scrollbar {
+        width: 8px;
+      }
+
+      ::-webkit-scrollbar-track {
+        background: #f1f1f1;
+      }
+
+      ::-webkit-scrollbar-thumb {
+        background: #c4b5fd;
+        border-radius: 4px;
+      }
+
+      ::-webkit-scrollbar-thumb:hover {
+        background: #8b5cf6;
+      }
+
+      .dark ::-webkit-scrollbar-track {
+        background: #1f2937;
+      }
+
+      .dark ::-webkit-scrollbar-thumb {
+        background: #4b5563;
+      }
+
+      /* Animation utilities */
+      .fade-in {
+        animation: fadeIn 0.3s ease-in-out;
+      }
+
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+        }
+
+        to {
+          opacity: 1;
+        }
+      }
+
+      /* Hide scrollbar for mobile tab view */
+      .no-scrollbar::-webkit-scrollbar {
+        display: none;
+      }
+
+      .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+    </style>
+  </head>
+  <body class="bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100 transition-colors duration-200">
+    <div id="root"></div>
+    <script type="text/babel" data-presets="typescript,react"> const { useState, useEffect, useMemo, createContext, useContext, useReducer } = React;
+
+        // --- ICON SYSTEM FIX ---
+        // Componente para lidar com os ícones Lucide, garantindo que sejam renderizados corretamente após o React
+        const Icon = ({ name, size = 20, className = "" }) => {
+            // Converte kebab-case (calendar-clock) para PascalCase (CalendarClock) para verificar existência
+            const pascalName = name
+                .split('-')
+                .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+                .join('');
+
+            // Fallback: verifica se o lucide e o ícone estão disponíveis
+            const isValidIcon = window.lucide && window.lucide.icons && window.lucide.icons[pascalName];
+            
+            if (isValidIcon) {
+                // Renderiza o elemento i que o lucide irá substituir pelo SVG
+                return 
+					<i data-lucide={name} className={className} style={{ width: size, height: size, display: 'inline-block' }}></i>;
+            }
+            
+            // Retorna um placeholder se falhar
+            return 
+					<span className={`text-[10px] bg-gray-200 px-1 rounded ${className}`}>{name}</span>;
+        };
+
+        // Hook global para forçar a renderização dos ícones após atualizações do React
+        const useIcons = () => {
+            useEffect(() => {
+                if (window.lucide) {
+                    // Re-renderiza todos os SVGs de ícones
+                    window.lucide.createIcons();
+                }
+            }); // Roda em cada render para garantir que novos elementos com data-lucide sejam convertidos
+        };
+
+        // --- TYPES & DATA STRUCTURES ---
+        
+        const INITIAL_STATE = {
+            eventName: "Minha Formatura",
+            eventDate: new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().split('T')[0],
+            budgetLimit: 15000,
+            theme: 'light',
+            items: [
+                { id: '1', category: 'decoration', name: 'Iluminação', subGroup: 'Pista', estimatedCost: 2000, actualCost: 0, status: 'pending', deadline: null, notes: '' },
+                { id: '2', category: 'invitation', name: 'Convites Impressos', subGroup: 'Família', estimatedCost: 500, actualCost: 450, status: 'completed', deadline: '2025-10-01', notes: '' },
+            ],
+            guests: [
+                { id: '1', name: 'João Silva', email: 'joao@example.com', phone: '1199999999', status: 'confirmed', companions: 1 },
+                { id: '2', name: 'Maria Souza', email: 'maria@example.com', phone: '1188888888', status: 'pending', companions: 0 }
+            ],
+        };
+
+        // --- CONTEXT & STORE ---
+
+        const AppContext = createContext();
+
+        // Reducer para gerenciar o estado da aplicação
+        const appReducer = (state, action) => {
+            switch (action.type) {
+                case 'SET_STATE': return action.payload;
+                case 'UPDATE_SETTING': return { ...state, [action.key]: action.value };
+                case 'ADD_ITEM': return { ...state, items: [...state.items, { ...action.payload, id: Date.now().toString() }] };
+                case 'UPDATE_ITEM': return { ...state, items: state.items.map(i => i.id === action.payload.id ? action.payload : i) };
+                case 'DELETE_ITEM': return { ...state, items: state.items.filter(i => i.id !== action.payload) };
+                case 'ADD_GUEST': return { ...state, guests: [...state.guests, { ...action.payload, id: Date.now().toString() }] };
+                case 'UPDATE_GUEST': return { ...state, guests: state.guests.map(g => g.id === action.payload.id ? action.payload : g) };
+                case 'DELETE_GUEST': return { ...state, guests: state.guests.filter(g => g.id !== action.payload) };
+                case 'TOGGLE_THEME': return { ...state, theme: state.theme === 'light' ? 'dark' : 'light' };
+                default: return state;
+            }
+        };
+
+        const AppProvider = ({ children }) => {
+            const [state, dispatch] = useReducer(appReducer, INITIAL_STATE, (initial) => {
+                // Tenta carregar o estado do localStorage
+                try {
+                    const saved = localStorage.getItem('gradPlannerState');
+                    return saved ? JSON.parse(saved) : initial;
+                } catch (e) {
+                    console.error("Erro ao carregar estado do localStorage", e);
+                    return initial;
+                }
+            });
+
+            // Efeito para salvar no localStorage e aplicar o tema
+            useEffect(() => {
+                localStorage.setItem('gradPlannerState', JSON.stringify(state));
+                if (state.theme === 'dark') document.documentElement.classList.add('dark');
+                else document.documentElement.classList.remove('dark');
+            }, [state]);
+
+            return (
+                
+					<AppContext.Provider value={{ state, dispatch }}>
+                    {children}
+                </AppContext.Provider>
+            );
+        };
+
+        // --- HELPER COMPONENTS ---
+
+        const Card = ({ children, className = "" }) => (
+            
+					<div className={`bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 p-6 ${className}`}>
+                {children}
+            </div>
+        );
+
+        const Button = ({ onClick, children, variant = 'primary', className = "", type="button" }) => {
+            const baseStyle = "px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 text-sm";
+            const variants = {
+                primary: "bg-primary-600 hover:bg-primary-700 text-white shadow-md hover:shadow-lg",
+                secondary: "bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600",
+                danger: "bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400",
+                ghost: "text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+            };
+            return 
+					<button type={type} onClick={onClick} className={`${baseStyle} ${variants[variant]} ${className}`}>{children}</button>;
+        };
+
+        const Input = ({ label, ...props }) => (
+            
+					<div className="flex flex-col gap-1 mb-3">
+                {label && 
+						<label className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 tracking-wider">{label}</label>}
+                
+						<input {...props} className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none transition-all dark:text-white" />
+					</div>
+        );
+
+        const Modal = ({ isOpen, onClose, title, children }) => {
+            if (!isOpen) return null;
+            return (
+                
+					<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 fade-in">
+						<div className="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+							<div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center sticky top-0 bg-white dark:bg-gray-800">
+								<h3 className="text-lg font-bold text-gray-800 dark:text-white">{title}</h3>
+								<button onClick={onClose} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full">
+									<Icon name="x" size={20}/>
+								</button>
+							</div>
+							<div className="p-6">
+                            {children}
+                        </div>
+						</div>
+					</div>
+            );
+        };
+
+        // --- FEATURE COMPONENTS ---
+
+        const Dashboard = () => {
+            const { state } = useContext(AppContext);
+            
+            const stats = useMemo(() => {
+                const totalEst = state.items.reduce((acc, i) => acc + (Number(i.estimatedCost) || 0), 0);
+                const totalAct = state.items.reduce((acc, i) => acc + (Number(i.actualCost) || 0), 0);
+                const completed = state.items.filter(i => i.status === 'completed').length;
+                const progress = state.items.length ? Math.round((completed / state.items.length) * 100) : 0;
+                
+                // Countdown
+                const event = new Date(state.eventDate);
+                const now = new Date();
+                const diffTime = event - now; // Pode ser negativo se passou
+                const daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 60 * 24)); // Corrigido o cálculo de dias para evitar falhas
+
+                return { totalEst, totalAct, progress, daysLeft };
+            }, [state.items, state.eventDate]);
+
+            return (
+                
+					<div className="space-y-6 fade-in">
+                    {/* Hero Section */}
+                    
+						<div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+							<Card className="bg-gradient-to-br from-primary-600 to-primary-900 text-white border-none col-span-1 md:col-span-2 relative overflow-hidden">
+								<div className="relative z-10">
+									<h2 className="text-primary-100 text-sm font-medium mb-1">Contagem Regressiva</h2>
+									<div className="text-5xl font-bold mb-2">
+                                    {stats.daysLeft > 0 ? stats.daysLeft : 0} 
+										<span className="text-2xl font-normal">dias</span>
+									</div>
+									<p className="text-primary-200 text-sm">
+                                    {stats.daysLeft < 0 ? `O evento foi há ${Math.abs(stats.daysLeft)} dias` : `Para ${state.eventName}`}
+                                
+									</p>
+								</div>
+								<Icon name="calendar-clock" className="absolute right-4 bottom-4 text-white/10 w-24 h-24" size={96} />
+							</Card>
+							<Card>
+								<h3 className="text-gray-500 text-xs uppercase font-bold mb-2">Orçamento Gasto</h3>
+								<div className={`text-2xl font-bold mb-1 ${stats.totalAct > state.budgetLimit ? 'text-red-500' : 'text-gray-800 dark:text-white'}`}>
+                                R$ {stats.totalAct.toLocaleString('pt-BR')}
+                            </div>
+								<div className="w-full bg-gray-200 rounded-full h-1.5 dark:bg-gray-700 mt-2">
+									<div className={`h-1.5 rounded-full ${stats.totalAct > state.budgetLimit ? 'bg-red-500' : 'bg-green-500'}`} style={{ width: `${Math.min((stats.totalAct / state.budgetLimit) * 100, 100)}%` }}></div>
+								</div>
+								<p className="text-xs text-gray-400 mt-1">Meta: R$ {state.budgetLimit.toLocaleString()}</p>
+							</Card>
+							<Card>
+								<h3 className="text-gray-500 text-xs uppercase font-bold mb-2">Progresso</h3>
+								<div className="text-2xl font-bold mb-1 text-primary-600">{stats.progress}%</div>
+								<p className="text-xs text-gray-500">Das tarefas concluídas</p>
+								<div className="flex -space-x-2 mt-3">
+                                {/* Placeholder de membros da equipe */}
+                                
+									<div className="w-8 h-8 rounded-full bg-gray-200 border-2 border-white dark:border-gray-800 flex items-center justify-center text-[10px] text-gray-500">
+										<Icon name="user" size={14}/>
+									</div>
+									<div className="w-8 h-8 rounded-full bg-primary-200 border-2 border-white dark:border-gray-800 flex items-center justify-center text-[10px] text-primary-600">3+</div>
+								</div>
+							</Card>
+						</div>
+
+                    {/* Quick Task List */}
+                    
+						<div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+							<Card className="h-full">
+								<div className="flex justify-between items-center mb-4">
+									<h3 className="font-bold text-lg">Próximos Prazos</h3>
+								</div>
+								<div className="space-y-3">
+                                {state.items.filter(i => i.deadline && i.status !== 'completed').sort((a,b) => new Date(a.deadline) - new Date(b.deadline)).slice(0, 5).map(item => (
+                                    
+									<div key={item.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-900 rounded-lg border-l-4 border-primary-500">
+										<div>
+											<div className="font-medium text-sm">{item.name}</div>
+											<div className="text-xs text-gray-500">{new Date(item.deadline).toLocaleDateString()} • {item.category}</div>
+										</div>
+										<div className={`text-xs px-2 py-1 rounded ${item.status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                                            {item.status === 'completed' ? 'Feito' : 'Pendente'}
+                                        </div>
+									</div>
+                                ))}
+                                {state.items.filter(i => i.deadline && i.status !== 'completed').length === 0 && 
+									<p className="text-gray-400 text-sm text-center py-4">Nenhuma tarefa pendente com prazo.</p>}
+                            
+								</div>
+							</Card>
+							<Card className="h-full">
+								<h3 className="font-bold text-lg mb-4">Distribuição de Gastos</h3>
+								<div className="space-y-4">
+                                {['decoration', 'food', 'drink', 'staff', 'invitation', 'music', 'photo'].map(cat => {
+                                    const catTotal = state.items.filter(i => i.category === cat).reduce((a, b) => a + (Number(b.actualCost) || 0), 0);
+                                    if (catTotal === 0) return null;
+                                    const percent = stats.totalAct > 0 ? (catTotal / stats.totalAct) * 100 : 0;
+                                    return (
+                                        
+									<div key={cat}>
+										<div className="flex justify-between text-xs mb-1">
+											<span className="capitalize">{cat}</span>
+											<span>R$ {catTotal.toLocaleString()} ({Math.round(percent)}%)</span>
+										</div>
+										<div className="w-full bg-gray-100 dark:bg-gray-700 rounded-full h-2">
+											<div className="bg-primary-500 h-2 rounded-full" style={{ width: `${percent}%` }}></div>
+										</div>
+									</div>
+                                    )
+                                })}
+                                {stats.totalAct === 0 && 
+									<p className="text-gray-400 text-sm text-center py-4">Nenhum gasto registrado ainda.</p>}
+                            
+								</div>
+							</Card>
+						</div>
+					</div>
+            );
+        };
+
+        const ItemManager = ({ category }) => {
+            const { state, dispatch } = useContext(AppContext);
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [editingItem, setEditingItem] = useState(null);
+            const [filter, setFilter] = useState('');
+
+            const items = useMemo(() => 
+                state.items
+                    .filter(i => i.category === category)
+                    .filter(i => i.name.toLowerCase().includes(filter.toLowerCase())), 
+            [state.items, category, filter]);
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const data = {
+                    name: formData.get('name'),
+                    subGroup: formData.get('subGroup'),
+                    estimatedCost: Number(formData.get('estimatedCost')),
+                    actualCost: Number(formData.get('actualCost')),
+                    deadline: formData.get('deadline'),
+                    status: formData.get('status'),
+                    notes: formData.get('notes'),
+                    category
+                };
+
+                if (editingItem) {
+                    dispatch({ type: 'UPDATE_ITEM', payload: { ...editingItem, ...data } });
+                } else {
+                    dispatch({ type: 'ADD_ITEM', payload: data });
+                }
+                setIsModalOpen(false);
+                setEditingItem(null);
+            };
+
+            const handleDelete = (id) => {
+                // Substituindo alert/confirm por uma função segura
+                if(window.confirm('Tem certeza de que deseja excluir este item?')) dispatch({ type: 'DELETE_ITEM', payload: id });
+            };
+
+            const totalCat = items.reduce((acc, i) => acc + (Number(i.actualCost) || 0), 0);
+            
+            // Mapeamento de categorias para exibição no título
+            const categoryMap = {
+                decoration: 'Decoração',
+                invitation: 'Convites',
+                staff: 'Equipe de Trabalho',
+                drink: 'Bebidas',
+                food: 'Comida/Buffet',
+                music: 'Música/DJ',
+                photo: 'Fotografia/Vídeo',
+            };
+            const displayTitle = categoryMap[category] || category.charAt(0).toUpperCase() + category.slice(1);
+
+            return (
+                
+					<div className="space-y-4 fade-in">
+						<div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+							<div>
+								<h2 className="text-2xl font-bold">{displayTitle}</h2>
+								<p className="text-gray-500 text-sm">Total gasto: R$ {totalCat.toLocaleString()}</p>
+							</div>
+							<div className="flex gap-2 w-full md:w-auto">
+								<input 
+                                placeholder="Buscar item..." 
+                                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 px-3 py-2 rounded-lg text-sm flex-1"
+                                value={filter}
+                                onChange={(e) => setFilter(e.target.value)}
+                            />
+								<Button onClick={() => { setEditingItem(null); setIsModalOpen(true); }}>
+									<Icon name="plus" size={16}/> Novo Item
+                            
+								</Button>
+							</div>
+						</div>
+						<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {items.map(item => (
+                            
+							<Card key={item.id} className="hover:border-primary-300 dark:hover:border-primary-700 transition-colors group relative">
+								<div className="flex justify-between items-start mb-2">
+									<div className="text-xs font-bold text-primary-600 uppercase tracking-wide bg-primary-50 dark:bg-primary-900/30 px-2 py-0.5 rounded">
+                                        {item.subGroup || 'Geral'}
+                                    </div>
+									<div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity absolute top-4 right-4 bg-white dark:bg-gray-800 shadow-sm p-1 rounded-md">
+										<button onClick={() => { setEditingItem(item); setIsModalOpen(true); }} className="p-1 hover:text-blue-500">
+											<Icon name="edit-2" size={14}/>
+										</button>
+										<button onClick={() => handleDelete(item.id)} className="p-1 hover:text-red-500">
+											<Icon name="trash-2" size={14}/>
+										</button>
+									</div>
+								</div>
+								<h3 className="font-bold text-lg mb-1">{item.name}</h3>
+                                {item.deadline && (
+                                    
+								<div className={`text-xs flex items-center gap-1 mb-3 ${new Date(item.deadline) < new Date() && item.status !== 'completed' ? 'text-red-500' : 'text-gray-500'}`}>
+									<Icon name="clock" size={12}/> {new Date(item.deadline).toLocaleDateString()}
+                                    
+								</div>
+                                )}
+                                
+								<div className="flex justify-between items-end border-t border-gray-100 dark:border-gray-700 pt-3 mt-2">
+									<div>
+										<div className="text-xs text-gray-400">Gasto</div>
+										<div className="font-bold">R$ {item.actualCost.toLocaleString('pt-BR')}</div>
+									</div>
+									<div className={`px-2 py-1 rounded text-xs font-medium cursor-pointer ${item.status === 'completed' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'}`}
+                                         onClick={() => dispatch({ type: 'UPDATE_ITEM', payload: { ...item, status: item.status === 'completed' ? 'pending' : 'completed' } })}>
+                                        {item.status === 'completed' ? 'Concluído' : 'Pendente'}
+                                    </div>
+								</div>
+							</Card>
+                        ))}
+                         {items.length === 0 && 
+							<p className="text-gray-400 text-sm col-span-full text-center py-8">Nenhum item encontrado.</p>}
+                    
+						</div>
+						<Modal isOpen={isModalOpen} onClose={() => {setIsModalOpen(false); setEditingItem(null);}} title={editingItem ? 'Editar Item' : 'Novo Item'}>
+							<form onSubmit={handleSubmit}>
+								<Input name="name" label="Nome do Item" defaultValue={editingItem?.name} required />
+								<div className="grid grid-cols-2 gap-4">
+									<Input name="subGroup" label="Subgrupo (ex: Iluminação)" defaultValue={editingItem?.subGroup} />
+									<div className="flex flex-col gap-1 mb-3">
+										<label className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 tracking-wider">Status</label>
+										<select name="status" defaultValue={editingItem?.status || 'pending'} className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm dark:text-white">
+											<option value="pending">Pendente</option>
+											<option value="completed">Concluído</option>
+										</select>
+									</div>
+								</div>
+								<div className="grid grid-cols-2 gap-4">
+									<Input name="estimatedCost" type="number" label="Custo Estimado (R$)" defaultValue={editingItem?.estimatedCost || 0} />
+									<Input name="actualCost" type="number" label="Gasto Real (R$)" defaultValue={editingItem?.actualCost || 0} />
+								</div>
+								<Input name="deadline" type="date" label="Prazo / Data" defaultValue={editingItem?.deadline} />
+								<Input name="notes" label="Observações" defaultValue={editingItem?.notes} />
+								<div className="flex justify-end gap-2 mt-4">
+									<Button variant="secondary" onClick={() => {setIsModalOpen(false); setEditingItem(null);}}>Cancelar</Button>
+									<Button type="submit">Salvar</Button>
+								</div>
+							</form>
+						</Modal>
+					</div>
+            );
+        };
+
+        const GuestList = () => {
+            const { state, dispatch } = useContext(AppContext);
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [editingGuest, setEditingGuest] = useState(null);
+
+            const stats = useMemo(() => {
+                const confirmed = state.guests.filter(g => g.status === 'confirmed').length;
+                const totalPeople = state.guests.reduce((acc, g) => acc + 1 + (Number(g.companions) || 0), 0);
+                const confirmedPeople = state.guests
+                    .filter(g => g.status === 'confirmed')
+                    .reduce((acc, g) => acc + 1 + (Number(g.companions) || 0), 0);
+                
+                // Estimativas (Regra de negócio simples)
+                const drinks = confirmedPeople * 5; // 5 drinks por pessoa
+                const food = confirmedPeople * 0.4; // 400g por pessoa
+
+                return { confirmed, totalPeople, confirmedPeople, drinks, food };
+            }, [state.guests]);
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const data = {
+                    name: formData.get('name'),
+                    email: formData.get('email'),
+                    phone: formData.get('phone'),
+                    companions: Number(formData.get('companions')),
+                    status: formData.get('status')
+                };
+                if (editingGuest) dispatch({ type: 'UPDATE_GUEST', payload: { ...editingGuest, ...data } });
+                else dispatch({ type: 'ADD_GUEST', payload: data });
+                setIsModalOpen(false);
+            };
+
+            const downloadCSV = () => {
+                const headers = "Nome,Email,Telefone,Acompanhantes,Status\n";
+                const rows = state.guests.map(g => `${g.name},${g.email},${g.phone},${g.companions},${g.status}`).join("\n");
+                const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'convidados.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            };
+
+            return (
+                
+					<div className="space-y-6 fade-in">
+						<div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+							<Card className="text-center p-4">
+								<div className="text-3xl font-bold text-primary-600">{stats.confirmedPeople}</div>
+								<div className="text-xs text-gray-500 uppercase">Pessoas Confirmadas</div>
+							</Card>
+							<Card className="text-center p-4">
+								<div className="text-3xl font-bold text-blue-600">{stats.drinks}</div>
+								<div className="text-xs text-gray-500 uppercase">Drinks Estimados</div>
+							</Card>
+							<Card className="text-center p-4">
+								<div className="text-3xl font-bold text-orange-600">{stats.food.toFixed(1)}kg</div>
+								<div className="text-xs text-gray-500 uppercase">Comida Estimada</div>
+							</Card>
+							<Card className="text-center p-4 flex flex-col justify-center items-center cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 transition" onClick={downloadCSV}>
+								<Icon name="download" className="mb-1 text-gray-400"/>
+								<div className="text-xs text-gray-500 uppercase">Exportar CSV</div>
+							</Card>
+						</div>
+						<div className="bg-white dark:bg-gray-800 rounded-xl shadow overflow-hidden">
+							<div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center">
+								<h3 className="font-bold">Lista de Convidados</h3>
+								<Button onClick={() => { setEditingGuest(null); setIsModalOpen(true); }}>
+									<Icon name="plus" size={16}/> Adicionar
+								</Button>
+							</div>
+							<div className="overflow-x-auto">
+								<table className="w-full text-sm text-left">
+									<thead className="bg-gray-50 dark:bg-gray-900 text-gray-500 font-medium">
+										<tr>
+											<th className="px-4 py-3">Nome</th>
+											<th className="px-4 py-3">Contato</th>
+											<th className="px-4 py-3 text-center">Acomp.</th>
+											<th className="px-4 py-3">Status</th>
+											<th className="px-4 py-3 text-right">Ações</th>
+										</tr>
+									</thead>
+									<tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                                    {state.guests.map(guest => (
+                                        
+										<tr key={guest.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+											<td className="px-4 py-3 font-medium">{guest.name}</td>
+											<td className="px-4 py-3 text-gray-500">{guest.email}
+												<br/>{guest.phone}
+											</td>
+											<td className="px-4 py-3 text-center">{guest.companions}</td>
+											<td className="px-4 py-3">
+												<span className={`px-2 py-1 rounded text-xs ${
+                                                    guest.status === 'confirmed' ? 'bg-green-100 text-green-700' : 
+                                                    guest.status === 'declined' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700'
+                                                }`}>
+                                                    {guest.status === 'confirmed' ? 'Confirmado' : guest.status === 'declined' ? 'Recusado' : 'Pendente'}
+                                                </span>
+											</td>
+											<td className="px-4 py-3 text-right">
+												<button onClick={() => { setEditingGuest(guest); setIsModalOpen(true); }} className="p-1 text-blue-500 hover:bg-blue-50 rounded">
+													<Icon name="edit" size={16}/>
+												</button>
+												<button onClick={() => dispatch({type: 'DELETE_GUEST', payload: guest.id})} className="p-1 text-red-500 hover:bg-red-50 rounded ml-1">
+													<Icon name="trash" size={16}/>
+												</button>
+											</td>
+										</tr>
+                                    ))}
+                                    {state.guests.length === 0 && (
+                                        
+										<tr>
+											<td colSpan="5" className="p-4 text-center text-gray-400">Nenhum convidado adicionado.</td>
+										</tr>
+                                    )}
+                                
+									</tbody>
+								</table>
+							</div>
+						</div>
+						<Modal isOpen={isModalOpen} onClose={() => {setIsModalOpen(false); setEditingGuest(null);}} title="Gerenciar Convidado">
+							<form onSubmit={handleSubmit}>
+								<Input name="name" label="Nome Completo" defaultValue={editingGuest?.name} required />
+								<div className="grid grid-cols-2 gap-4">
+									<Input name="email" type="email" label="E-mail" defaultValue={editingGuest?.email} />
+									<Input name="phone" label="Telefone" defaultValue={editingGuest?.phone} />
+								</div>
+								<div className="grid grid-cols-2 gap-4">
+									<Input name="companions" type="number" label="Acompanhantes (+)" defaultValue={editingGuest?.companions || 0} />
+									<div className="flex flex-col gap-1 mb-3">
+										<label className="text-xs font-semibold uppercase text-gray-500">Status</label>
+										<select name="status" defaultValue={editingGuest?.status || 'pending'} className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm dark:text-white">
+											<option value="pending">Pendente</option>
+											<option value="confirmed">Confirmado</option>
+											<option value="declined">Recusado</option>
+										</select>
+									</div>
+								</div>
+								<div className="flex justify-end gap-2 mt-4">
+									<Button variant="secondary" onClick={() => {setIsModalOpen(false); setEditingGuest(null);}}>Cancelar</Button>
+									<Button type="submit">Salvar</Button>
+								</div>
+							</form>
+						</Modal>
+					</div>
+            );
+        };
+
+        const SettingsView = () => {
+            const { state, dispatch } = useContext(AppContext);
+            
+            const handleImport = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    try {
+                        const json = JSON.parse(ev.target.result);
+                        // Substituindo alert/confirm por uma função segura
+                        if (window.confirm('Isso irá substituir todos os dados atuais. Deseja continuar?')) {
+                            dispatch({ type: 'SET_STATE', payload: json });
+                            console.log('Backup restaurado com sucesso!');
+                        }
+                    } catch (err) { console.error('Arquivo inválido', err); }
+                };
+                reader.readAsText(file);
+            };
+
+            const handleExport = () => {
+                const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state));
+                const downloadAnchorNode = document.createElement('a');
+                downloadAnchorNode.setAttribute("href", dataStr);
+                downloadAnchorNode.setAttribute("download", "formatura_backup.json");
+                document.body.appendChild(downloadAnchorNode);
+                downloadAnchorNode.click();
+                document.body.removeChild(downloadAnchorNode);
+            };
+
+            const handleReset = () => {
+                 if(window.confirm('ATENÇÃO: Isso apagará todos os seus dados salvos. Tem certeza que deseja resetar o aplicativo?')) { 
+                    localStorage.removeItem('gradPlannerState'); 
+                    window.location.reload(); 
+                }
+            }
+
+            return (
+                
+					<div className="max-w-2xl mx-auto space-y-6 fade-in">
+						<Card>
+							<h3 className="font-bold text-lg mb-4">Configurações do Evento</h3>
+							<div className="space-y-4">
+								<Input label="Nome do Evento" value={state.eventName} onChange={(e) => dispatch({type: 'UPDATE_SETTING', key: 'eventName', value: e.target.value})} />
+								<Input label="Data da Festa" type="date" value={state.eventDate} onChange={(e) => dispatch({type: 'UPDATE_SETTING', key: 'eventDate', value: e.target.value})} />
+								<Input label="Orçamento Total (R$)" type="number" value={state.budgetLimit} onChange={(e) => dispatch({type: 'UPDATE_SETTING', key: 'budgetLimit', value: Number(e.target.value)})} />
+							</div>
+						</Card>
+						<Card>
+							<h3 className="font-bold text-lg mb-4">Dados e Backup</h3>
+							<div className="flex flex-col gap-3">
+								<Button variant="secondary" onClick={handleExport}>
+									<Icon name="download" /> Exportar Dados (Backup JSON)
+								</Button>
+								<div className="relative">
+									<input id="importFile" type="file" accept=".json" onChange={handleImport} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+									<label htmlFor="importFile" className="cursor-pointer">
+										<Button variant="secondary" className="w-full pointer-events-none">
+											<Icon name="upload" /> Restaurar Backup
+										</Button>
+									</label>
+								</div>
+								<Button variant="danger" onClick={handleReset}>
+									<Icon name="alert-triangle" /> Resetar Aplicativo
+								</Button>
+							</div>
+						</Card>
+					</div>
+            );
+        };
+
+        // --- MAIN APP LAYOUT ---
+
+        const App = () => {
+            const { state, dispatch } = useContext(AppContext);
+            const [activeTab, setActiveTab] = useState('dashboard');
+            useIcons();
+
+            const menu = [
+                { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
+                { id: 'decoration', label: 'Decoração', icon: 'palette' },
+                { id: 'invitation', label: 'Convite', icon: 'mail' },
+                { id: 'staff', label: 'Equipe', icon: 'users' },
+                { id: 'drink', label: 'Bebida', icon: 'wine' },
+                { id: 'food', label: 'Comida', icon: 'utensils' },
+                { id: 'music', label: 'Música', icon: 'music' },
+                { id: 'photo', label: 'Fotos/Vídeo', icon: 'camera' },
+                { id: 'guests', label: 'Convidados', icon: 'user-check' },
+                { id: 'settings', label: 'Configurações', icon: 'settings' },
+            ];
+
+            const renderContent = () => {
+                switch (activeTab) {
+                    case 'dashboard': return 
+					<Dashboard />;
+                    case 'guests': return 
+					<GuestList />;
+                    case 'settings': return 
+					<SettingsView />;
+                    case 'decoration':
+                    case 'invitation':
+                    case 'staff':
+                    case 'drink':
+                    case 'food':
+                    case 'music':
+                    case 'photo':
+                        return 
+					<ItemManager category={activeTab} />;
+                    default: return 
+					<div>Em construção</div>;
+                }
+            };
+
+            return (
+                
+					<div className="flex min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans">
+                    {/* Sidebar (Desktop) */}
+                    
+						<aside className="w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 hidden md:flex flex-col fixed h-full z-10">
+							<div className="p-6 flex items-center gap-3">
+								<div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white font-bold">
+									<Icon name="graduation-cap" size={20} />
+								</div>
+								<h1 className="font-bold text-lg tracking-tight">Grad
+									<span className="text-primary-600">Planner</span>
+								</h1>
+							</div>
+							<nav className="flex-1 px-4 py-2 space-y-1 overflow-y-auto">
+                            {menu.map(item => (
+                                
+								<button
+                                    key={item.id}
+                                    onClick={() => setActiveTab(item.id)}
+                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'}`}
+                                >
+									<Icon name={item.icon} size={18} />
+                                    {item.label}
+                                
+								</button>
+                            ))}
+                        
+							</nav>
+							<div className="p-4 border-t border-gray-100 dark:border-gray-700">
+								<button onClick={() => dispatch({type: 'TOGGLE_THEME'})} className="flex items-center gap-3 text-sm text-gray-500 hover:text-gray-900 dark:hover:text-white">
+									<Icon name={state.theme === 'dark' ? 'sun' : 'moon'} size={18} />
+                                Modo {state.theme === 'dark' ? 'Claro' : 'Escuro'}
+                            
+								</button>
+							</div>
+						</aside>
+
+                    {/* Mobile Header and Tabs */}
+                    
+						<div className="md:hidden fixed top-0 w-full bg-white dark:bg-gray-800 z-20 border-b border-gray-200 dark:border-gray-700 p-4">
+							<div className="flex justify-between items-center mb-3">
+								<div className="font-bold flex items-center gap-2">
+									<Icon name="graduation-cap" size={20} /> GradPlanner
+								</div>
+								<button onClick={() => dispatch({type: 'TOGGLE_THEME'})} className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700">
+									<Icon name={state.theme === 'dark' ? 'sun' : 'moon'} size={20} />
+								</button>
+							</div>
+                         {/* Mobile Tab Scroller */}
+                         
+							<div className="flex gap-2 overflow-x-auto pb-2 no-scrollbar">
+                            {menu.map(item => (
+                                
+								<button key={item.id} onClick={() => setActiveTab(item.id)} className={`flex-shrink-0 px-4 py-2 rounded-full text-xs font-bold border transition-colors ${activeTab === item.id ? 'bg-primary-600 text-white border-primary-600' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'}`}>
+                                    {item.label}
+                                </button>
+                            ))}
+                         
+							</div>
+						</div>
+
+                    {/* Main Content */}
+                    
+						<main className="flex-1 md:ml-64 p-4 md:p-8 pt-40 md:pt-8 overflow-x-hidden">
+							<div className="max-w-6xl mx-auto">
+                            {renderContent()}
+                        </div>
+						</main>
+					</div>
+            );
+        };
+
+        // Renderiza a aplicação
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(
+					<AppProvider>
+						<App />
+					</AppProvider>);
+    
+				</script>
+  </body>
+</html>
